@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Boyan</title>
+<link rel="stylesheet" href="/ui/style.css">
+<link rel="stylesheet" id="theme-link" disabled>
+<script>
+  (function () {
+    var t = '';
+    try { t = localStorage.getItem('boyan-theme') || ''; } catch (e) {}
+    var q = new URLSearchParams(location.search).get('theme');
+    if (q !== null) { t = q === 'boyan' ? '' : q; try { localStorage.setItem('boyan-theme', t); } catch (e) {} }
+    if (t) { var l = document.getElementById('theme-link'); l.href = '/ui/themes/' + t + '.css'; l.disabled = false;
+             document.documentElement.setAttribute('data-theme', t); }
+  })();
+</script>
+<script src="/ui/i18n.js"></script>
+<script src="/ui/lang/en.js"></script>
+<script src="/ui/lang/uk.js"></script>
+<script src="/ui/lang/de.js"></script>
+<script src="/ui/lang/fr.js"></script>
+<script src="/ui/lang/es.js"></script>
+<script src="/ui/lang/pt.js"></script>
+</head>
+<body>
+<header>
+  <div class="brand">🪗 Boyan <small data-i18n="tagline">the project's own words</small></div>
+  <nav>
+    <button class="tab active" data-tab="search" data-i18n="tab_search">Search</button>
+    <button class="tab" data-tab="map" data-i18n="tab_map">Concepts</button>
+    <button class="tab" data-tab="build" data-i18n="tab_build">Build</button>
+    <button class="tab" data-tab="export" data-i18n="tab_export">Export</button>
+  </nav>
+  <select id="project" data-i18n-title="project_title"></select>
+  <select id="theme" data-i18n-title="theme_title"></select>
+  <select id="lang" data-i18n-title="lang_title"></select>
+</header>
+<main>
+  <div id="info" class="dim"></div>
+
+  <!-- SEARCH: a query -> names, their files, the D-masks words -->
+  <section id="tab-search" class="panel active">
+    <textarea id="q" rows="3" data-i18n-ph="query_ph"></textarea>
+    <div class="row">
+      <label><span data-i18n="top">top</span> <input id="top" type="number" min="1" max="200" value="20"></label>
+      <button id="go" class="primary" data-i18n="find">Find</button>
+      <span id="status" class="dim"></span>
+    </div>
+    <div id="out"></div>
+  </section>
+
+  <!-- CONCEPTS: the vocabulary, nested where it nests -->
+  <section id="tab-map" class="panel">
+    <div class="row">
+      <input id="filter" data-i18n-ph="filter_ph" style="min-width:240px">
+      <label><input type="radio" name="view" value="tree" checked> <span data-i18n="view_tree">nested</span></label>
+      <label><input type="radio" name="view" value="rank"> <span data-i18n="view_rank">in the order chosen</span></label>
+      <label><input type="radio" name="view" value="bubbles"> <span data-i18n="view_bubbles">bubbles</span></label>
+      <select id="bmode" hidden><option value="group" data-i18n="colour_group">colour: group</option><option value="area" data-i18n="colour_area">colour: folder</option></select>
+      <label id="bgroups-l" hidden><input type="checkbox" id="bgroups"> <span data-i18n="show_groups">show groups</span></label>
+      <span id="map-status" class="dim"></span>
+    </div>
+    <p id="bubbles-help" class="help" data-i18n="bubbles_help" hidden></p>
+    <div class="split" id="map-split">
+      <div id="tree" class="tree"></div>
+      <div id="bubbles" class="bubbles" hidden><div id="bbar" class="bbar"></div><svg id="bsvg"></svg><div id="legend" class="legend"></div></div>
+      <div id="card"></div>
+    </div>
+  </section>
+
+  <!-- BUILD -->
+  <section id="tab-build" class="panel">
+    <p class="help" data-i18n="build_help"></p>
+    <div class="form">
+      <label><span data-i18n="b_repo">repository (git)</span><input type="text" id="b-repo"></label>
+      <label><span data-i18n="b_db">task database (mokosh)</span><input type="text" id="b-db"></label>
+      <label><span data-i18n="b_project">index name (default: the folder's)</span><input type="text" id="b-project"></label>
+      <label><span data-i18n="b_map">svitovyd map (default: repository/.svitovyd/map.txt)</span><input type="text" id="b-map"></label>
+      <label><span data-i18n="b_simargl">simargl index of past tasks for the neighbours (optional)</span><input type="text" id="b-simargl"></label>
+      <label class="check"><input type="checkbox" id="b-nomasks"> <span data-i18n="b_nomasks">vocabulary only (no word2vec)</span></label>
+    </div>
+    <div class="row"><button id="b-go" class="primary" data-i18n="b_go">Build</button><span id="b-status" class="dim"></span></div>
+    <pre id="b-log" class="log"></pre>
+  </section>
+
+  <!-- EXPORT (transfer.py) -->
+  <section id="tab-export" class="panel"><div id="transfer"></div></section>
+</main>
+<script src="/ui/app.js"></script>
+<script src="/ui/bubbles.js"></script>
+<script src="/transfer.js" defer></script>
+<script src="/netguard.js" defer></script>  <!-- password + network warning (netguard.py) -->
+</body>
+</html>
