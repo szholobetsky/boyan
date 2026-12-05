@@ -4,7 +4,7 @@
 Start:  boyan ui [--port 8094] [--root FOLDER] [--bind 127.0.0.1]
 
   GET  /api/projects                         the indexes: registered (~/.boyan/projects.json) and under the start folder
-  POST /api/search   {project, text, k}      names, their files, the D-masks words (magura's Remote source calls this)
+  POST /api/search   {project, text, k, words_mode?, top_words?}   names, their files, the project's words (masks | vote; magura's Remote source calls this)
   POST /api/expand   {project, text}         the D-masks words only
   GET  /api/vocabulary?project=              the names in the order chosen + the nested tree + how it was built
   GET  /api/graph?project=                   the names as a diagram: nodes (files, area), parent and shared-file links
@@ -102,16 +102,22 @@ def create_app():
     def search():
         d = request.get_json(force=True) or {}
         k = max(1, min(int(d.get("k") or d.get("top") or 50), 200))
+        n = int(d.get("top_words") or 0)
+        mode = d.get("words_mode") or "masks"
+        if mode not in ("masks", "vote"):
+            raise ValueError("words_mode: masks or vote")
         return jsonify(_index_of(d.get("project")).search(d.get("text") or d.get("query") or "", k=k,
-                                                          with_words=d.get("words", True) is not False))
+                                                          with_words=d.get("words", True) is not False,
+                                                          words_mode=mode, top_words=max(1, min(n, 200)) if n else None))
 
     @app.post("/api/expand")
     def expand():
         d = request.get_json(force=True) or {}
         i = _index_of(d.get("project"))
-        if not i.meta.get("masks"):
+        mode = d.get("words_mode") or "masks"
+        if not i.meta.get("masks") and mode == "masks":
             raise ValueError("this index has no D-masks model (gensim was not installed when it was built)")
-        return jsonify({"words": i.expand(d.get("text") or "", int(d.get("top") or 10))})
+        return jsonify({"words": i.expand(d.get("text") or "", int(d.get("top") or (20 if mode == "vote" else 10)), mode)})
 
     @app.get("/api/vocabulary")
     def vocabulary():

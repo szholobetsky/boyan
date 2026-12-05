@@ -87,7 +87,8 @@ async function search() {
   if (!q) return;
   $('status').textContent = t('working'); $('out').innerHTML = '';
   try {
-    lastSearch = await api('/api/search', { project: project(), text: q, k: +$('top').value || 20 });
+    lastSearch = await api('/api/search', { project: project(), text: q, k: +$('top').value || 20,
+      words_mode: $('wmode').value, top_words: +$('nwords').value || 20 });
     $('status').textContent = '';
     renderSearch(lastSearch);
   } catch (e) { $('status').textContent = ''; $('out').innerHTML = errHtml(e); }

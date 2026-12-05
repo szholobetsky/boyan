@@ -45,6 +45,45 @@ def test_build_and_search_without_masks(project):
         ix.search("   ")
 
 
+def test_fuse_votes_first_then_turns():
+    from boyan.search import fuse
+    assert fuse([["a", "b", "c", "d"], ["x", "c", "b", "y"]], 5) == ["b", "c", "a", "x", "d"]   # both lists first (equal mean rank: the order found), then turns
+    assert fuse([["a"], []], 3) == ["a"] and fuse([[], []], 3) == []
+
+
+def test_rm3_and_vote_without_masks(project):
+    d = index.build(project["repo"], str(project["db"]), no_masks=True, log=lambda *a: None)
+    ix = open_index(d)
+    q = "the alias is too long"
+    r = ix.rm3(q, 10)
+    assert r and not set(r) & set(text.words(q)) and all(len(w) >= 3 for w in r)
+    assert ix.expand(q, 10, "vote") == r                     # no D-masks model: RM3's words alone
+    assert ix.search(q, words_mode="vote")["words"] == ix.rm3(q, 20)
+    with pytest.raises(ValueError):
+        ix.expand(q, 10, "nonsense")
+    plain = ix.rm3(q, 50, idf=False)
+    assert set(ix.rm3(q, 5)) <= set(plain)                                      # the same candidates, ordered by rarity
+    assert all(v >= 0 for v in ix.idf.values()) and ix.idf                      # log(N / df) over tasks.db
+    import shutil
+    shutil.move(str(d / "tasks.db"), str(d / "tasks.db.off"))
+    try:
+        ix2 = open_index(d).__class__(d)
+        assert ix2.rm3(q, 10) == [] and ix2.vote(q, 20) == []                   # no tasks.db: D-masks only (none here)
+        assert not (d / "tasks.db").exists()                                    # nothing created by asking
+    finally:
+        shutil.move(str(d / "tasks.db.off"), str(d / "tasks.db"))
+
+
+def test_server_words_mode(project, monkeypatch):
+    from boyan import server
+    index.build(project["repo"], str(project["db"]), no_masks=True, log=lambda *a: None)
+    monkeypatch.setattr(server, "_start", str(project["tmp"]))
+    c = server.create_app().test_client()
+    r = c.post("/api/search", json={"project": "proj", "text": "the alias is too long", "words_mode": "vote", "top_words": 5})
+    assert r.status_code == 200 and 0 < len(r.get_json()["words"]) <= 5
+    assert c.post("/api/search", json={"project": "proj", "text": "x", "words_mode": "nope"}).status_code >= 400
+
+
 def test_nested_names(project):
     d = index.build(project["repo"], str(project["db"]), no_masks=True, log=lambda *a: None)
     ix = open_index(d)
@@ -83,6 +122,8 @@ def test_masks_guess_words_of_the_code(project):
     assert ix.meta["masks"] is True and (d / "masks.model").is_file()
     w = ix.expand("alias too long warning")
     assert w and all(x in ix.code_words for x in w) and "alias" not in w   # never a query word back
+    for q in ("alias too long warning", "parse the select statement", "rule"):     # the matrix way = gensim's own
+        assert masks.expand(ix.model, q, ix.code_words, 15) == masks.expand_slow(ix.model, q, ix.code_words, 15)
 
 
 def test_server(project, monkeypatch):

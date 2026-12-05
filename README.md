@@ -28,6 +28,11 @@ thousands of files):
   words with the characteristic words of each file the task changed.
   - Each word of a query is hidden in turn, and the other words guess it.
   - The best guesses that are names of today's code are the query's *project words*.
+- **RM3 and the vote** (`--words-mode vote`, what magura asks for). The words of the 10 past tasks nearest
+  by bm25, each weighed by how rare it is among the past tasks (else `support`, `add`, `fix`, `test`
+  win), voted with the D-masks guesses: the words both give first, then each list's best in turns.
+  `--n-words` sets how many (10, 20, 50…; the web UI's Search tab has both). The default mode stays
+  `masks`, 10 words.
 - **The neighbours.** These are the past tasks nearest to a query. They vote for the names:
   similarity × Dice.
   - By default, boyan's own word index (SQLite FTS5).
@@ -83,7 +88,8 @@ understood (pgvector or postgis?).
 through magura) finds `<folder>/.boyan/` by itself. boyan answers first:
 
 - its files are the fifth list of the fusion;
-- its project words are appended to the query the other sources get.
+- its project words are appended to the query the other sources get — the vote, 20 words (an index
+  without `tasks.db`: the 10 D-masks words).
 
 On magura's Remote tab, boyan is a source like the others (port 8094, the index name).
 
@@ -151,6 +157,9 @@ The numbers are gold files in the fused top 10, summed over 100 tasks (exp17.8, 
 package itself (exp17.9): developers 141 → 155, newcomer 119 → 133 (17 / 6, p = 0.035), small model 94 → 107 with
 its default bm25 neighbours (simargl's are not better); the newcomer gain is smaller than exp17.8's because the
 D-masks model is trained on every file (half the guessed words differ) — an ablation on the corpus is next. The vocabulary
+The vote with rare RM3 words (exp17.16, the same stand): 20 words give 157 / 137 / 108 gold files against
+153 / 131 / 109 with the 10 D-masks words (402 vs 393; not significant); 10 voted words give 393 — the gain
+is the rare RM3 words added, not the vote. The vocabulary
 explains a future task's files far better than folders or clustered module trees (exp17.5): the best
 name's Dice is 0.50, against 0.11 for folders and 0.20–0.27 for tree nodes. The package's own rerun
 is exp17.9.

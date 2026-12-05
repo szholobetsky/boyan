@@ -45,6 +45,9 @@
     <textarea id="q" rows="3" data-i18n-ph="query_ph"></textarea>
     <div class="row">
       <label><span data-i18n="top">top</span> <input id="top" type="number" min="1" max="200" value="20"></label>
+      <select id="wmode" data-i18n-title="words_mode_help"><option value="vote" data-i18n="mode_vote">words: D-masks + RM3</option><option value="masks" data-i18n="mode_masks">words: D-masks</option></select>
+      <label><span data-i18n="n_words">words</span> <input id="nwords" type="number" min="1" max="200" value="20" list="nwords-list"></label>
+      <datalist id="nwords-list"><option value="10"><option value="20"><option value="50"></datalist>
       <button id="go" class="primary" data-i18n="find">Find</button>
       <span id="status" class="dim"></span>
     </div>

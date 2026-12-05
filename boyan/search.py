@@ -13,7 +13,9 @@ D-masks words — boyan's answer to magura and to people.
 from __future__ import annotations
 
 import json
+import math
 import os
+import sqlite3
 import threading
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -23,7 +25,31 @@ from .vocab import dice
 
 TOP_NAMES = 3
 MAX_FILES = 50
+RM3_DOCS = 10          # feedback tasks of RM3
+VOTE_TOP = 20          # words of the vote (exp17.16: 20 words gain in magura, 10 do not)
 _cache, _lock = {}, threading.Lock()
+
+
+def fuse(lists, n):
+    """Votes, as with files (simrgl exp20 `terms4.fuse`): a word's votes = the lists holding it; the words of
+    the most votes first, down to two, by their mean rank in those lists; then the best word of each list
+    not yet taken, in turns, until n words."""
+    rank = defaultdict(list)
+    for lst in lists:
+        for i, w in enumerate(dict.fromkeys(lst)):
+            rank[w].append(i)
+    out = []
+    for v in range(len(lists), 1, -1):
+        out += sorted((w for w, r in rank.items() if len(r) == v), key=lambda w: sum(rank[w]) / v)
+    have = set(out)
+    i = 0
+    while len(out) < n and any(i < len(lst) for lst in lists):
+        for lst in lists:
+            if i < len(lst) and lst[i] not in have and len(out) < n:
+                out.append(lst[i])
+                have.add(lst[i])
+        i += 1
+    return out[:n]
 
 
 class Index:
@@ -39,6 +65,7 @@ class Index:
         self.tasks = {k: set(fs) for k, fs in json.loads((d / "tasks.json").read_text(encoding="utf-8")).items()}
         self.code_words = set((d / "code_words.txt").read_text(encoding="utf-8").split())
         self._model = None
+        self._idf = None
         self._gaps = None
 
     @property
@@ -83,14 +110,78 @@ class Index:
                 votes[f] += sim
         return [(n, round(s, 4)) for n, s in score.most_common(top)], votes, how
 
-    def expand(self, query, top=masks.TOP):
+    def expand(self, query, top=masks.TOP, mode="masks"):
+        """The project's words for a query. mode "masks": the D-masks guesses (exp16.5 / 17.8, the
+        default); "vote": the D-masks guesses and RM3's words voted together (vote())."""
+        if mode == "vote":
+            return self.vote(query, top)
+        if mode != "masks":
+            raise ValueError(f"words mode: masks or vote, not {mode!r}")
         m = self.model
         if m is None:
             return []
         progress.step("guessing the project's words (D-masks)")
         return masks.expand(m, query, self.code_words, top)
 
-    def search(self, query, k=MAX_FILES, top_names=TOP_NAMES, with_words=True):
+    @property
+    def has_tasks(self):
+        """The past tasks' word index (tasks.db) is there — RM3 and the bm25 neighbours need it."""
+        return (self.dir / "tasks.db").is_file()
+
+    @property
+    def idf(self):
+        """{word: log(N / df)} over the past tasks of tasks.db (read once)."""
+        if self._idf is None:
+            df, n = Counter(), 0
+            if self.has_tasks:
+                db = sqlite3.connect(str(self.dir / "tasks.db"))
+                try:
+                    for (d,) in db.execute("SELECT d FROM t"):
+                        df.update(set(d.split()))
+                        n += 1
+                finally:
+                    db.close()
+            self._idf = {w: math.log(n / c) for w, c in df.items()}
+        return self._idf
+
+    def rm3(self, query, top, fb=RM3_DOCS, idf=True):
+        """Pseudo-relevance feedback (Lavrenko & Croft's RM1 word choice, as simrgl exp20 `bm25.rm3_terms`):
+        the fb past tasks nearest by bm25 (boyan's own tasks.db, whatever the names' neighbours are), a word
+        scores sum over them of tf / the task's length x the task's share of the bm25 score, x its rarity
+        log(N / df) over the past tasks (idf=True; without it the top words are the ones every task uses —
+        support, add, fix, test: simrgl exp17.16); the query's own words and words under 3 letters left out.
+        -> [word], the best first. No tasks.db: []."""
+        if not self.has_tasks:
+            return []
+        progress.step("words of the nearest past tasks (RM3)")
+        docs = neighbours.bm25_docs(str(self.dir / "tasks.db"), query, fb)
+        z = sum(s for _, s, _ in docs)
+        if not docs or z <= 0:
+            return []
+        rare = self.idf if idf else None
+        own = set(text.words(query))
+        score = Counter()
+        for _, s, ws in docs:
+            n = len(ws) or 1
+            for w, f in Counter(ws).items():
+                if w not in own and len(w) >= 3:
+                    score[w] += f / n * s / z * (rare.get(w, 0.0) if rare is not None else 1.0)
+        return [w for w, _ in score.most_common(top)]
+
+    def vote(self, query, top=VOTE_TOP):
+        """The D-masks words and RM3's words (weighed by rarity), each list `top` long, voted: the words of
+        both lists first, by their mean rank, then each list's best not yet taken in turns (D-masks first),
+        `top` words in all. simrgl exp17.16 (sqlfluff, magura's fused top 10, 100 tasks x 3 kinds of query):
+        at 20 words 402 gold files vs 393 with the 10 D-masks words (157 / 137 / 108 vs 153 / 131 / 109 —
+        developers / a newcomer / qwen's paraphrases; not significant); at 10 words 393 = the same as the
+        D-masks words: the gain is the ~10 rare RM3 words added, not the vote. magura asks for this, 20 words.
+        No tasks.db (no RM3): the D-masks words, masks.TOP of them. No D-masks model: RM3's words alone."""
+        if not self.has_tasks:
+            return self.expand(query, masks.TOP)
+        lists = [self.expand(query, top), self.rm3(query, top)]
+        return fuse(lists, top)
+
+    def search(self, query, k=MAX_FILES, top_names=TOP_NAMES, with_words=True, words_mode="masks", top_words=None):
         q = (query or "").strip()
         if not q:
             raise ValueError("type a query: a task, a question, a few words")
@@ -108,7 +199,8 @@ class Index:
                                            "parent": self.names[n].get("parent"),
                                            "group": self.names[n].get("group")} for n, s in names],
                 "groups": groups,           # the query's own words that are groups (for people: the map)
-                "words": self.expand(q) if with_words else [], "neighbours": how,
+                "words": self.expand(q, top_words or (VOTE_TOP if words_mode == "vote" else masks.TOP), words_mode)
+                if with_words else [], "neighbours": how,
                 "masks": bool(self.meta.get("masks")), "project": self.meta.get("project")}
 
     def tree(self):

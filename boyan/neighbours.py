@@ -42,6 +42,21 @@ def bm25(path, query, k=K):
     return [(str(n), max(0.0, -s / top)) for n, s in rows]
 
 
+def bm25_docs(path, query, k=10):
+    """The k past tasks nearest by bm25 with their score (> 0, larger = nearer) and their words as indexed:
+    [(task name, score, [word])] — the feedback documents of RM3 (search.Index.rm3)."""
+    terms = [w for w in dict.fromkeys(words(query)) if w not in STOP][:64]
+    if not terms:
+        return []
+    db = sqlite3.connect(path)
+    try:
+        rows = db.execute("SELECT name, bm25(t), d FROM t WHERE t MATCH ? ORDER BY bm25(t) LIMIT ?",
+                          (" OR ".join(f'"{w}"' for w in terms), k)).fetchall()
+    finally:
+        db.close()
+    return [(str(n), -s, d.split()) for n, s, d in rows if s < 0]
+
+
 def simargl(store, project, query, k=K):
     from simargl.searcher import search
     res = search(query, mode="task", top_k=k, top_n=50, project_id=project, store_dir=store)

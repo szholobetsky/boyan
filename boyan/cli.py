@@ -45,7 +45,8 @@ def cmd_index(a):
 
 def cmd_search(a):
     ix = _index(a)
-    r = ix.search(a.query, k=max(a.top, 1), with_words=not a.no_words)
+    r = ix.search(a.query, k=max(a.top, 1), with_words=not a.no_words, words_mode=a.words_mode,
+                  top_words=a.n_words)
     _end()
     if a.format == "json":
         print(json.dumps(r, ensure_ascii=False, indent=1))
@@ -67,9 +68,9 @@ def cmd_search(a):
 
 def cmd_expand(a):
     ix = _index(a)
-    if not ix.meta.get("masks"):
+    if not ix.meta.get("masks") and a.words_mode == "masks":
         sys.exit("boyan: this index has no D-masks model (gensim missing when it was built)")
-    w = ix.expand(a.query, a.top)
+    w = ix.expand(a.query, a.n_words or a.top, a.words_mode)
     _end()
     print(" ".join(w))
 
@@ -166,6 +167,10 @@ def main(argv=None):
         p.add_argument("--root", default=".")
         p.add_argument("--project")
         p.add_argument("--top", type=int, default=10)
+        p.add_argument("--words-mode", choices=("masks", "vote"), default="masks",
+                       help="masks: the D-masks guesses (default); vote: the D-masks guesses and RM3's rare words of "
+                            "the nearest past tasks voted together, 20 words (what magura asks for; simrgl exp17.16)")
+        p.add_argument("--n-words", type=int, default=None, help="how many words (search: 10 masks, 20 vote; expand: --top)")
         if name == "search":
             p.add_argument("--format", choices=("text", "json", "paths"), default="text")
             p.add_argument("--no-words", action="store_true", help="skip the D-masks words")

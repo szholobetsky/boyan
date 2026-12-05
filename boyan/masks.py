@@ -101,7 +101,42 @@ def load(path):
 
 
 def expand(model, query, vocab, top=TOP, head=HEAD):
-    """The query's D-masks words: [word], the best first."""
+    """The query's D-masks words: [word], the best first.
+
+    The same sum as `expand_slow` (gensim's predict_output_word: the mean of the context's input vectors
+    · syn1neg, softmax over the vocabulary, summed over the masks), computed as one matrix product —
+    ~0.04 s instead of ~5-10 s a query (simrgl exp20 `fastmasks.py`: identical words on 8 of 8 sonar
+    queries). A model without negative sampling falls back to the slow way."""
+    if not getattr(model, "negative", 0) or not hasattr(model, "syn1neg"):
+        return expand_slow(model, query, vocab, top, head)
+    import numpy as np
+    text = " ".join(words(query)[:head])
+    k2i = model.wv.key_to_index
+    qw = [w for w in words(text) if w in k2i]
+    if not qw:
+        return []
+    contexts = [qw] if len(qw) == 1 else [qw[:i] + qw[i + 1:] for i in range(len(qw))]
+    V = model.wv.vectors
+    H = np.stack([V[[k2i[w] for w in c]].sum(axis=0) / (len(c) if model.cbow_mean else 1) for c in contexts])
+    P = np.exp(H @ model.syn1neg.T)
+    P /= P.sum(axis=1, keepdims=True)
+    score = P.sum(axis=0)
+    keys = model.wv.index_to_key
+    out, seen = [], set(qw)
+    for i in np.argsort(-score, kind="stable"):
+        w = keys[i]
+        if w in seen or (vocab and w not in vocab) or w in STOP:
+            continue
+        seen.add(w)
+        out.append(w)
+        if len(out) == top:
+            break
+    return out
+
+
+def expand_slow(model, query, vocab, top=TOP, head=HEAD):
+    """The first way (gensim's predict_output_word per mask, a Python list of the whole vocabulary each
+    time): kept as the reference `expand` is checked against, and for a model without negative sampling."""
     text = " ".join(words(query)[:head])
     qw = [w for w in words(text) if w in model.wv.key_to_index]
     if not qw:
