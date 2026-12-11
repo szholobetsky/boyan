@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "boyan"
-version = "0.1.0"
+version = "0.1.2"
 description = "The project's own vocabulary, learned from its files and its tasks: the names that say where a task lives, and a translator from anyone's words to them."
 requires-python = ">=3.10"
 license = "MIT"
